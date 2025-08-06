@@ -1,0 +1,86 @@
+import requests
+import sys
+from urllib.parse import urlparse
+
+def check_https(url):
+    """Проверяет, поддерживает ли сайт HTTPS."""
+    try:
+        response = requests.get(url, timeout=5)
+        if response.url.startswith('https://'):
+            return "HTTPS поддерживается."
+        else:
+            return "Предупреждение: Сайт использует HTTP, что уязвимо для MITM-атак."
+    except requests.exceptions.SSLError:
+        return "Ошибка SSL: Возможно, сертификат недействителен."
+    except requests.exceptions.RequestException as e:
+        return f"Ошибка подключения: {e}"
+
+def check_security_headers(url):
+    """Проверяет наличие ключевых заголовков безопасности."""
+    try:
+        response = requests.get(url, timeout=5)
+        headers = response.headers
+        
+        results = []
+        
+        # Проверка Content-Security-Policy (CSP)
+        if 'Content-Security-Policy' in headers:
+            results.append("CSP присутствует (защита от XSS).")
+        else:
+            results.append("Предупреждение: Отсутствует CSP — уязвимость к XSS.")
+        
+        # Проверка X-Frame-Options (защита от кликджекинга)
+        if 'X-Frame-Options' in headers:
+            results.append("X-Frame-Options присутствует (защита от кликджекинга).")
+        else:
+            results.append("Предупреждение: Отсутствует X-Frame-Options — возможен кликджекинг.")
+        
+        # Проверка Strict-Transport-Security (HSTS)
+        if 'Strict-Transport-Security' in headers:
+            results.append("HSTS присутствует (принудительный HTTPS).")
+        else:
+            results.append("Предупреждение: Отсутствует HSTS — риски downgrade-атак.")
+        
+        # Проверка X-Content-Type-Options (защита от MIME-сниффинга)
+        if 'X-Content-Type-Options' in headers and headers['X-Content-Type-Options'] == 'nosniff':
+            results.append("X-Content-Type-Options настроен правильно.")
+        else:
+            results.append("Предупреждение: Отсутствует или неверный X-Content-Type-Options — риски MIME-атак.")
+        
+        return results
+    except requests.exceptions.RequestException as e:
+        return [f"Ошибка: {e}"]
+
+def basic_open_redirect_check(url):
+    """Простая проверка на открытый редирект (добавьте параметр redirect_to)."""
+    test_url = f"{url}?redirect_to=http://evil.com"
+    try:
+        response = requests.get(test_url, allow_redirects=False, timeout=5)
+        if response.status_code in (301, 302) and 'Location' in response.headers:
+            location = response.headers['Location']
+            if urlparse(location).netloc != urlparse(url).netloc:
+                return "Предупреждение: Возможен открытый редирект — уязвимость к фишингу."
+        return "Открытый редирект не обнаружен (базовая проверка)."
+    except requests.exceptions.RequestException as e:
+        return f"Ошибка: {e}"
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Использование: python basic_web_vuln_scanner.py <url>")
+        sys.exit(1)
+    
+    target_url = sys.argv
+    if not target_url.startswith(('http://', 'https://')):
+        target_url = 'https://' + target_url
+    
+    print(f"Сканирую: {target_url}")
+    
+    print("\nПроверка HTTPS:")
+    print(check_https(target_url))
+    
+    print("\nПроверка заголовков безопасности:")
+    for result in check_security_headers(target_url):
+        print(result)
+    
+    print("\nПроверка на открытый редирект:")
+    print(basic_open_redirect_check(target_url))
